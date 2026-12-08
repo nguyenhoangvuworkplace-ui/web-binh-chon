@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bình chọn</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap" style="padding:14px 20px"><h1>🗳️ Bình chọn</h1><a href="admin.html">Quản trị</a></div></header>
+
+<main class="wrap">
+  <div class="card">
+    <h2>Thông tin của bạn</h2>
+    <p class="muted" style="margin:0">Không cần đăng nhập — chỉ cần nhập họ tên và mã sinh viên. Mỗi MSV chỉ được bình chọn 1 lần cho mỗi cuộc bình chọn.</p>
+    <div class="row">
+      <div><label for="name">Họ và tên</label><input type="text" id="name" maxlength="100" placeholder="Nguyễn Văn A"></div>
+      <div><label for="msv">Mã sinh viên (MSV)</label><input type="text" id="msv" maxlength="30" placeholder="VD: 21110123"></div>
+    </div>
+  </div>
+  <div id="polls"><p class="empty">Đang tải…</p></div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (d) => new Date(d).toLocaleString('vi-VN');
+
+// Nhớ tên/MSV trên máy này
+$('#name').value = localStorage.getItem('vote_name') || '';
+$('#msv').value = localStorage.getItem('vote_msv') || '';
+const voted = JSON.parse(localStorage.getItem('voted_v2') || '{}'); // pollId -> [msv]
+const curMsv = () => $('#msv').value.trim().toUpperCase().replace(/\s+/g, '');
+const hasVoted = (id) => (voted[id] || []).includes(curMsv());
+let cache = [];
+
+function resultsHtml(p) {
+  const max = Math.max(0, ...p.options.map((o) => o.count));
+  return `<p class="muted">Tổng: <b>${p.totalVotes}</b> lượt bình chọn</p>` + p.options.map((o) => {
+    const pct = p.totalVotes ? Math.round((o.count / p.totalVotes) * 100) : 0;
+    return `<div class="bar ${o.count === max && max > 0 ? 'win' : ''}">
+      <div class="top"><span>${esc(o.text)}</span><span><b>${o.count}</b> (${pct}%)</span></div>
+      <div class="track"><div class="fill" style="width:${pct}%"></div></div></div>`;
+  }).join('');
+}
+
+function pollHtml(p) {
+  const type = p.multiple ? 'checkbox' : 'radio';
+  const head = `<span class="badge ${p.status}">${p.status === 'open' ? 'Đang mở' : 'Đã đóng'}</span>
+    <h2 style="display:inline">${esc(p.title)}</h2>
+    ${p.description ? `<p style="white-space:pre-wrap">${esc(p.description)}</p>` : ''}
+    <p class="muted">${p.deadline ? 'Hạn chót: ' + fmt(p.deadline) + ' · ' : ''}${p.multiple ? `Chọn tối đa ${p.maxChoices} phương án` : 'Chọn 1 phương án'}</p>`;
+
+  let body = '';
+  if (p.status === 'open' && !hasVoted(p.id)) {
+    body = `<form data-id="${p.id}" data-max="${p.maxChoices}">
+      ${p.options.map((o) => `<label class="option"><input type="${type}" name="c" value="${o.id}"> ${esc(o.text)}</label>`).join('')}
+      <div class="actions"><button type="submit">Gửi bình chọn</button></div>
+      <div class="msg-box"></div></form>`;
+  } else if (hasVoted(p.id)) {
+    body = `<div class="msg ok">✔ MSV ${esc(curMsv())} đã bình chọn.</div>`;
+  }
+  if (p.showResults) body += `<details ${p.status === 'closed' || hasVoted(p.id) ? 'open' : ''}><summary>Xem kết quả</summary>${resultsHtml(p)}</details>`;
+  else if (p.status === 'closed' || hasVoted(p.id)) body += `<p class="muted">Kết quả ${p.status === 'closed' ? 'chưa được công bố' : 'sẽ được công bố sau khi đóng bình chọn'}.</p>`;
+  return `<div class="card" id="poll-${p.id}">${head}${body}</div>`;
+}
+
+async function load() {
+  const res = await fetch('/api/polls');
+  cache = await res.json();
+  render();
+}
+function render() {
+  $('#polls').innerHTML = cache.length ? cache.map(pollHtml).join('') : '<p class="empty">Hiện chưa có cuộc bình chọn nào.</p>';
+}
+$('#msv').addEventListener('change', render);
+
+// Giới hạn số ô checkbox được chọn
+document.addEventListener('change', (e) => {
+  const form = e.target.closest('form[data-max]');
+  if (!form || e.target.type !== 'checkbox') return;
+  const max = +form.dataset.max;
+  const checked = form.querySelectorAll('input[type=checkbox]:checked').length;
+  form.querySelectorAll('input[type=checkbox]:not(:checked)').forEach((i) => (i.disabled = checked >= max));
+});
+
+document.addEventListener('submit', async (e) => {
+  const form = e.target.closest('form[data-id]');
+  if (!form) return;
+  e.preventDefault();
+  const box = form.querySelector('.msg-box');
+  const show = (t, ok) => (box.innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${esc(t)}</div>`);
+  const name = $('#name').value.trim(), msv = $('#msv').value.trim();
+  if (!name || !msv) { show('Vui lòng nhập họ tên và MSV ở phía trên.'); $('#name').focus(); return; }
+  const choices = [...form.querySelectorAll('input[name=c]:checked')].map((i) => i.value);
+  if (!choices.length) return show('Vui lòng chọn ít nhất 1 phương án.');
+  if (!confirm(`Xác nhận bình chọn với:\nHọ tên: ${name}\nMSV: ${msv}\n\nSau khi gửi sẽ không thể thay đổi.`)) return;
+
+  const btn = form.querySelector('button'); btn.disabled = true;
+  try {
+    const res = await fetch(`/api/polls/${form.dataset.id}/vote`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, msv, choices }),
+    });
+    const data = await res.json();
+    if (!res.ok) { show(data.error); btn.disabled = false; return; }
+    localStorage.setItem('vote_name', name); localStorage.setItem('vote_msv', msv);
+    (voted[form.dataset.id] ||= []).push(curMsv()); localStorage.setItem('voted_v2', JSON.stringify(voted));
+    cache = cache.map((p) => (p.id === data.poll.id ? data.poll : p));
+    document.getElementById('poll-' + data.poll.id).outerHTML = pollHtml(data.poll);
+  } catch { show('Lỗi kết nối, vui lòng thử lại.'); btn.disabled = false; }
+});
+
+load();
+</script>
+</body>
+</html>

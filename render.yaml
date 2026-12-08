@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: web-binh-chon
+    runtime: node
+    plan: starter            # gói có ổ đĩa để giữ dữ liệu bình chọn
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: ADMIN_USER
+        value: admin
+      - key: ADMIN_PASS
+        sync: false          # Render sẽ hỏi bạn nhập mật khẩu khi tạo
+      - key: DATA_DIR
+        value: /var/data
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1

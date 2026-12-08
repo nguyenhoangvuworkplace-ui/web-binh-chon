@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản trị bình chọn</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap" style="padding:14px 20px">
+  <h1>⚙️ Quản trị bình chọn</h1>
+  <div><a href="/">← Trang bình chọn</a> <button id="logout" class="secondary small hide" style="margin-left:10px">Đăng xuất</button></div>
+</div></header>
+
+<!-- Đăng nhập -->
+<section id="login" class="hide">
+  <form class="card login-box" id="loginForm">
+    <h2>Đăng nhập quản trị</h2>
+    <label for="u">Tên đăng nhập</label><input type="text" id="u" autocomplete="username" required>
+    <label for="p">Mật khẩu</label><input type="password" id="p" autocomplete="current-password" required>
+    <div class="actions"><button type="submit">Đăng nhập</button></div>
+    <div id="loginMsg"></div>
+  </form>
+</section>
+
+<!-- Bảng điều khiển -->
+<main id="dash" class="wrap hide">
+  <div class="card">
+    <h2 id="formTitle">Tạo cuộc bình chọn mới</h2>
+    <form id="pollForm">
+      <input type="hidden" id="editId">
+      <label for="title">Tiêu đề *</label><input type="text" id="title" maxlength="200" required placeholder="VD: Bầu lớp trưởng K66">
+      <label for="desc">Mô tả</label><textarea id="desc" maxlength="2000" placeholder="Nội dung, hướng dẫn…"></textarea>
+      <label>Các lựa chọn * (ít nhất 2)</label>
+      <div id="opts"></div>
+      <button type="button" class="secondary small" id="addOpt">+ Thêm lựa chọn</button>
+      <div class="row">
+        <div>
+          <label for="multiple">Kiểu bình chọn</label>
+          <select id="multiple"><option value="0">Chọn 1 phương án</option><option value="1">Chọn nhiều phương án</option></select>
+        </div>
+        <div id="maxWrap" class="hide"><label for="maxChoices">Số lựa chọn tối đa</label><input type="number" id="maxChoices" min="1" value="2"></div>
+      </div>
+      <div class="row">
+        <div><label for="deadline">Hạn chót (không bắt buộc)</label><input type="datetime-local" id="deadline"></div>
+        <div>
+          <label for="vis">Hiển thị kết quả cho thành viên</label>
+          <select id="vis">
+            <option value="after_close">Sau khi đóng bình chọn</option>
+            <option value="always">Luôn hiển thị</option>
+            <option value="admin_only">Chỉ admin xem</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="submit" id="saveBtn">Đăng bình chọn</button>
+        <button type="button" class="secondary hide" id="cancelEdit">Huỷ sửa</button>
+      </div>
+      <div id="formMsg"></div>
+    </form>
+  </div>
+
+  <h2 style="font-size:18px">Danh sách bình chọn</h2>
+  <div id="list"></div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (d) => new Date(d).toLocaleString('vi-VN');
+const msg = (el, t, ok) => (el.innerHTML = t ? `<div class="msg ${ok ? 'ok' : 'err'}">${esc(t)}</div>` : '');
+let polls = [];
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !url.endsWith('/login')) { showLogin(); throw new Error('Phiên đăng nhập đã hết hạn'); }
+  if (!res.ok) throw new Error(data.error || 'Có lỗi xảy ra');
+  return data;
+}
+
+// ---- Đăng nhập ----
+function showLogin() { $('#login').classList.remove('hide'); $('#dash').classList.add('hide'); $('#logout').classList.add('hide'); }
+function showDash() { $('#login').classList.add('hide'); $('#dash').classList.remove('hide'); $('#logout').classList.remove('hide'); loadPolls(); }
+
+$('#loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('#u').value, password: $('#p').value }) });
+    $('#p').value = ''; msg($('#loginMsg'), ''); showDash();
+  } catch (err) { msg($('#loginMsg'), err.message); }
+};
+$('#logout').onclick = async () => { await api('/api/logout', { method: 'POST' }); showLogin(); };
+
+// ---- Form tạo / sửa ----
+function addOpt(val = '') {
+  const d = document.createElement('div');
+  d.className = 'opt-row';
+  d.innerHTML = `<input type="text" maxlength="200" placeholder="Lựa chọn ${$('#opts').children.length + 1}" value="${esc(val)}">
+    <button type="button" class="danger small" title="Xoá">✕</button>`;
+  d.querySelector('button').onclick = () => { if ($('#opts').children.length > 2) d.remove(); };
+  $('#opts').appendChild(d);
+}
+function resetForm() {
+  $('#pollForm').reset(); $('#editId').value = ''; $('#opts').innerHTML = ''; addOpt(); addOpt();
+  $('#formTitle').textContent = 'Tạo cuộc bình chọn mới'; $('#saveBtn').textContent = 'Đăng bình chọn';
+  $('#cancelEdit').classList.add('hide'); $('#maxWrap').classList.add('hide');
+}
+$('#addOpt').onclick = () => addOpt();
+$('#cancelEdit').onclick = () => { resetForm(); msg($('#formMsg'), ''); };
+$('#multiple').onchange = () => $('#maxWrap').classList.toggle('hide', $('#multiple').value !== '1');
+
+const toLocalInput = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
+
+function startEdit(id) {
+  const p = polls.find((x) => x.id === id);
+  $('#editId').value = p.id; $('#title').value = p.title; $('#desc').value = p.description;
+  $('#opts').innerHTML = ''; p.options.forEach((o) => addOpt(o.text));
+  $('#multiple').value = p.multiple ? '1' : '0'; $('#maxChoices').value = p.maxChoices; $('#multiple').onchange();
+  $('#deadline').value = toLocalInput(p.deadline); $('#vis').value = p.resultsVisibility;
+  $('#formTitle').textContent = 'Sửa: ' + p.title; $('#saveBtn').textContent = 'Lưu thay đổi';
+  $('#cancelEdit').classList.remove('hide'); msg($('#formMsg'), '');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+$('#pollForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = {
+    title: $('#title').value, description: $('#desc').value,
+    options: [...$('#opts').querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean),
+    multiple: $('#multiple').value === '1', maxChoices: +$('#maxChoices').value,
+    deadline: $('#deadline').value ? new Date($('#deadline').value).toISOString() : null,
+    resultsVisibility: $('#vis').value,
+  };
+  const id = $('#editId').value;
+  try {
+    await api(id ? `/api/admin/polls/${id}` : '/api/admin/polls', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
+    msg($('#formMsg'), id ? 'Đã lưu thay đổi.' : 'Đã đăng cuộc bình chọn!', true);
+    resetForm(); loadPolls();
+  } catch (err) { msg($('#formMsg'), err.message); }
+};
+
+// ---- Danh sách ----
+function pollCard(p) {
+  const optText = Object.fromEntries(p.options.map((o) => [o.id, o.text]));
+  const max = Math.max(0, ...p.results.map((r) => r.count));
+  const visText = { always: 'Kết quả công khai', after_close: 'Công bố khi đóng', admin_only: 'Chỉ admin xem' }[p.resultsVisibility];
+  return `<div class="card">
+    <span class="badge ${p.status}">${p.status === 'open' ? 'Đang mở' : 'Đã đóng'}</span>
+    ${p.hidden ? '<span class="badge hidden">Đang ẩn</span>' : ''}
+    <h2 style="display:inline">${esc(p.title)}</h2>
+    <p class="muted">Tạo lúc ${fmt(p.createdAt)}${p.deadline ? ' · Hạn chót ' + fmt(p.deadline) : ''} · ${p.multiple ? 'Tối đa ' + p.maxChoices + ' lựa chọn' : 'Chọn 1'} · ${visText}</p>
+    <p class="muted">Tổng: <b>${p.totalVotes}</b> lượt bình chọn</p>
+    ${p.results.map((r) => {
+      const pct = p.totalVotes ? Math.round((r.count / p.totalVotes) * 100) : 0;
+      return `<div class="bar ${r.count === max && max > 0 ? 'win' : ''}"><div class="top"><span>${esc(r.text)}</span><span><b>${r.count}</b> (${pct}%)</span></div>
+        <div class="track"><div class="fill" style="width:${pct}%"></div></div></div>`;
+    }).join('')}
+    <div class="actions">
+      <button class="small" data-act="toggle" data-id="${p.id}">${p.open ? 'Đóng bình chọn' : 'Mở lại'}</button>
+      <button class="secondary small" data-act="edit" data-id="${p.id}">Sửa</button>
+      <button class="secondary small" data-act="hide" data-id="${p.id}">${p.hidden ? 'Hiện với thành viên' : 'Ẩn khỏi thành viên'}</button>
+      <a class="btn secondary small" href="/api/admin/polls/${p.id}/export.csv">Xuất CSV</a>
+      <button class="danger small" data-act="delete" data-id="${p.id}">Xoá</button>
+    </div>
+    <details><summary>Danh sách người bình chọn (${p.votes.length})</summary>
+      ${p.votes.length ? `<table><tr><th>#</th><th>Họ tên</th><th>MSV</th><th>Lựa chọn</th><th>Thời gian</th><th></th></tr>
+        ${p.votes.map((v, i) => `<tr><td>${i + 1}</td><td>${esc(v.name)}</td><td>${esc(v.msv)}</td>
+          <td>${v.choices.map((c) => esc(optText[c] || '?')).join(', ')}</td><td>${fmt(v.at)}</td>
+          <td><button class="danger small" data-act="delvote" data-id="${p.id}" data-msv="${esc(v.msv)}" title="Xoá phiếu">✕</button></td></tr>`).join('')}
+      </table>` : '<p class="muted">Chưa có ai bình chọn.</p>'}
+    </details>
+  </div>`;
+}
+
+async function loadPolls() {
+  try {
+    polls = await api('/api/admin/polls');
+    $('#list').innerHTML = polls.length ? polls.map(pollCard).join('') : '<p class="empty">Chưa có cuộc bình chọn nào. Hãy tạo ở trên.</p>';
+  } catch (err) { $('#list').innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+}
+
+$('#list').onclick = async (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const { act, id, msv } = b.dataset;
+  const p = polls.find((x) => x.id === id);
+  try {
+    if (act === 'edit') return startEdit(id);
+    if (act === 'toggle') await api(`/api/admin/polls/${id}`, { method: 'PATCH', body: JSON.stringify({ open: !p.open }) });
+    if (act === 'hide') await api(`/api/admin/polls/${id}`, { method: 'PATCH', body: JSON.stringify({ hidden: !p.hidden }) });
+    if (act === 'delete') {
+      if (!confirm(`Xoá vĩnh viễn "${p.title}" và toàn bộ ${p.votes.length} phiếu?`)) return;
+      await api(`/api/admin/polls/${id}`, { method: 'DELETE' });
+    }
+    if (act === 'delvote') {
+      if (!confirm(`Xoá phiếu của MSV ${msv}? Người này sẽ có thể bình chọn lại.`)) return;
+      await api(`/api/admin/polls/${id}/votes/${encodeURIComponent(msv)}`, { method: 'DELETE' });
+    }
+    loadPolls();
+  } catch (err) { alert(err.message); }
+};
+
+// ---- Khởi động ----
+resetForm();
+api('/api/me').then((r) => (r.admin ? showDash() : showLogin()));
+</script>
+</body>
+</html>
