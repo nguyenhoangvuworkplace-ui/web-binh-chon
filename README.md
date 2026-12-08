@@ -14,8 +14,16 @@ Mở http://localhost:3000. Nếu không đặt biến môi trường, tài kho�
 
 Dữ liệu được lưu trong `data.json` (tự tạo). Có thể đổi cổng bằng biến `PORT`.
 
-## Đưa lên mạng (để có link)
+## Đưa lên mạng miễn phí (Render free + Supabase)
 
-**Render** (đơn giản nhất): đẩy code lên GitHub → vào render.com → New → Blueprint → chọn repo. File `render.yaml` đã cấu hình sẵn ổ đĩa lưu dữ liệu; Render sẽ hỏi mật khẩu admin (`ADMIN_PASS`). Gói có ổ đĩa tốn khoảng 7 USD/tháng; gói miễn phí vẫn chạy được nhưng **dữ liệu bị mất mỗi khi máy chủ khởi động lại**.
+Gói free của Render xoá file khi máy chủ khởi động lại, nên dữ liệu được lưu ở Supabase (cũng miễn phí).
 
-**Docker** (VPS, Railway, Fly.io…): `docker build -t binh-chon . && docker run -p 3000:3000 -v binhchon:/data -e ADMIN_PASS=... binh-chon`
+1. **Supabase**: tạo project tại supabase.com → **SQL Editor** → dán nội dung `supabase.sql` → **Run**.
+   Lấy **Project URL** và **Secret key** (hoặc `service_role` key) trong **Project Settings → API Keys / Data API**.
+2. **Render**: render.com → **New → Blueprint** → chọn repo này → nhập `ADMIN_PASS`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` → **Apply**.
+
+Gói free của Render "ngủ" sau ~15 phút không có ai truy cập; lượt mở đầu tiên sau đó mất khoảng 1 phút để khởi động lại, dữ liệu vẫn còn.
+
+Không đặt `SUPABASE_URL`/`SUPABASE_SERVICE_KEY` thì web lưu vào file `data.json` (đổi thư mục bằng `DATA_DIR`).
+
+**Docker** (VPS…): `docker build -t binh-chon . && docker run -p 3000:3000 -v binhchon:/data -e ADMIN_PASS=... binh-chon`

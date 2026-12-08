@@ -2,7 +2,7 @@ services:
   - type: web
     name: web-binh-chon
     runtime: node
-    plan: starter            # gói có ổ đĩa để giữ dữ liệu bình chọn
+    plan: free
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /healthz
@@ -10,10 +10,8 @@ services:
       - key: ADMIN_USER
         value: admin
       - key: ADMIN_PASS
-        sync: false          # Render sẽ hỏi bạn nhập mật khẩu khi tạo
-      - key: DATA_DIR
-        value: /var/data
-    disk:
-      name: data
-      mountPath: /var/data
-      sizeGB: 1
+        sync: false          # Render sẽ hỏi bạn nhập
+      - key: SUPABASE_URL
+        sync: false          # Project URL của Supabase
+      - key: SUPABASE_SERVICE_KEY
+        sync: false          # Secret key (hoặc service_role key) của Supabase
